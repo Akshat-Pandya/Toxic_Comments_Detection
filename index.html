@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Toxic Comment Detection — Prototype</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#ff6b6b;--muted:#9aa4b2;--glass: rgba(255,255,255,0.03)}
+    *{box-sizing:border-box}
+    body{font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial; margin:0; background:linear-gradient(180deg,#071024 0%, #07182a 60%); color:#e6eef6;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:28px}
+    .wrap{width:1200px;max-width:100%;display:grid;grid-template-columns:1fr 420px;gap:20px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); padding:20px;border-radius:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6);border:1px solid rgba(255,255,255,0.03)}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+    .logo{width:46px;height:46px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#ffb86b);display:flex;align-items:center;justify-content:center;font-weight:700;color:#08101a}
+    h1{font-size:18px;margin:0}
+    p.lead{margin:6px 0 18px;color:var(--muted);font-size:13px}
+
+    textarea.input{width:100%;min-height:140px;padding:14px;border-radius:10px;border:1px dashed rgba(255,255,255,0.04);background:transparent;color:inherit;resize:vertical;font-size:14px}
+    .controls{display:flex;gap:10px;margin-top:12px}
+    button{background:var(--accent);border:none;color:#08101a;padding:10px 14px;border-radius:10px;font-weight:600;cursor:pointer;transition:transform 0.2s}
+    button:hover{transform:scale(1.05)}
+    button.secondary{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted)}
+    .result{margin-top:16px;padding:14px;border-radius:10px;background:var(--glass);border:1px solid rgba(255,255,255,0.02)}
+
+    .label{display:inline-flex;align-items:center;gap:10px}
+    .pill{padding:6px 10px;border-radius:999px;background:rgba(255,255,255,0.03);font-weight:700}
+
+    .bars{display:grid;gap:10px;margin-top:10px}
+    .bar{display:flex;align-items:center;gap:10px}
+    .bar .name{width:120px;font-size:13px;color:var(--muted)}
+    .bar .track{flex:1;height:12px;background:rgba(255,255,255,0.04);border-radius:8px;overflow:hidden}
+    .bar .fill{height:100%;width:0%;background:linear-gradient(90deg,var(--accent),#ffb86b)}
+
+    .right-col{display:flex;flex-direction:column;gap:12px}
+    .history{max-height:260px;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:10px}
+    .history .item{padding:8px;border-radius:8px;background:rgba(255,255,255,0.02);font-size:13px}
+    .meta{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:6px}
+
+    footer.note{grid-column:1/-1;margin-top:10px;color:var(--muted);font-size:12px}
+
+    .chart-wrap{margin-top:20px;background:rgba(255,255,255,0.02);padding:16px;border-radius:10px}
+    .chart-title{font-size:14px;color:var(--muted);margin-bottom:10px}
+
+    .progress-big{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px}
+    .progress-label{font-size:13px;color:var(--muted);margin-top:8px}
+
+    @media (max-width:1000px){.wrap{grid-template-columns:1fr} .right-col{order:2}}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card">
+      <header>
+        <div class="logo">TD</div>
+        <div>
+          <h1>Toxic Comment Detector — Prototype UI</h1>
+          <p class="lead">A front-end prototype to test comments, visualize model predictions and track categories.</p>
+        </div>
+      </header>
+
+      <label for="comment" style="font-weight:600;display:block;margin-bottom:8px">Enter comment</label>
+      <textarea id="comment" class="input" placeholder="Type or paste a comment... e.g. 'You're worthless and stupid'"></textarea>
+
+      <div class="controls">
+        <button id="analyze">Analyze</button>
+        <button id="clear" class="secondary">Clear</button>
+        <button id="sample" class="secondary">Load sample</button>
+      </div>
+
+      <div id="result" class="result" hidden>
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div>
+            <div class="label"><span class="pill" id="predLabel">Prediction</span><strong id="predText" style="margin-left:6px">—</strong></div>
+            <div class="meta" style="margin-top:8px"><span id="confText">Confidence: —</span><span id="timeText">—</span></div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:12px;color:var(--muted)">Top category probability</div>
+            <div id="topPct" style="font-weight:700;font-size:20px">—</div>
+          </div>
+        </div>
+
+        <div class="bars" id="categoryBars"></div>
+
+        <div class="chart-wrap">
+          <div class="chart-title">Category Probabilities</div>
+          <canvas id="probChart" height="150"></canvas>
+        </div>
+      </div>
+
+      <footer class="note">Note: Replace <code>mockPredict()</code> with your model API call inside the JS section.</footer>
+    </section>
+
+    <aside class="card right-col">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>History</strong>
+        <button id="clearHistory" class="secondary" style="padding:6px 8px">Clear</button>
+      </div>
+
+      <div class="history" id="historyList"></div>
+
+      <div class="chart-wrap">
+        <div class="chart-title">Progress</div>
+        <div class="progress-big">
+          <canvas id="progressDonut" width="180" height="180"></canvas>
+          <div id="progressText" style="font-weight:800;font-size:20px;margin-top:8px">0%</div>
+          <div class="progress-label">Toxic comments proportion (this session)</div>
+        </div>
+        <div style="margin-top:12px">
+          <div class="chart-title">Rolling toxicity (last 10)</div>
+          <canvas id="rollingChart" height="120"></canvas>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const categories = ["toxic","severe_toxic","obscene","threat","insult","identity_hate"];
+
+    function formatTime(d=new Date()){return d.toLocaleString()}
+
+    function mockPredict(text){
+      const lower = text.toLowerCase();
+      let boost = /kill|stupid|idiot|hate|worthless|shut up/.test(lower) ? 0.6 : 0.05;
+      let scores = {};
+      let top = 0; let topCat = 'non_toxic';
+      categories.forEach(cat=>{
+        let base = Math.random()*0.25;
+        if(cat==='insult' && boost>0.1) base += boost * (Math.random()*0.6);
+        if(cat==='threat' && /kill|hurt|beat/.test(lower)) base += boost*0.8;
+        const v = Math.min(1, base + Math.random()*0.35);
+        scores[cat]=v;
+        if(v>top){top=v;topCat=cat}
+      });
+      const non_toxic = Math.max(0, 1 - Math.min(0.95, top));
+      return {scores,topCat,top,non_toxic,raw:text};
+    }
+
+    function renderBars(scores){
+      const container = document.getElementById('categoryBars');
+      container.innerHTML='';
+      Object.entries(scores).forEach(([k,v])=>{
+        const p = Math.round(v*100);
+        const el = document.createElement('div'); el.className='bar';
+        el.innerHTML = <div class="name">${k}</div><div class="track"><div class="fill" style="width:${p}%"></div></div><div style="width:42px;text-align:right;font-weight:700">${p}%</div>;
+        container.appendChild(el);
+      });
+    }
+
+    function saveHistory(item){
+      const list = document.getElementById('historyList');
+      const node = document.createElement('div'); node.className='item';
+      node.innerHTML = <div style=\"font-weight:700;margin-bottom:6px\">${item.text}</div><div style=\"font-size:12px;color:var(--muted)\">${item.label} • ${item.conf}</div><div style=\"font-size:11px;color:var(--muted);margin-top:6px\">${item.time}</div>;
+      list.prepend(node);
+      if(list.children.length>40) list.removeChild(list.lastChild);
+    }
+
+    // Session stats
+    const session = {total:0,toxic:0,rolling:[]};
+
+    // Charts
+    const probChart = new Chart(document.getElementById('probChart'), {
+      type:'bar',
+      data:{labels:categories, datasets:[{label:'Probability', data:Array(categories.length).fill(0), backgroundColor:Array(categories.length).fill('#ff6b6b')}]},
+      options:{scales:{y:{min:0,max:1}}}
+    });
+
+    const progressDonut = new Chart(document.getElementById('progressDonut'), {
+      type:'doughnut', data:{labels:['Toxic','Clean'], datasets:[{data:[0,1], backgroundColor:['#ff6b6b','#0ea5a4']}]} , options:{cutout:'72%', plugins:{legend:{display:false}}}
+    });
+
+    const rollingChart = new Chart(document.getElementById('rollingChart'), {
+      type:'line', data:{labels:[], datasets:[{label:'Toxic (1=yes,0=no)', data:[], fill:true, tension:0.4, borderColor:'#ff6b6b', backgroundColor:'rgba(255,107,107,0.12)'}]}, options:{scales:{y:{min:0,max:1}}}
+    });
+
+    // ELEMENTS
+    const commentEl = document.getElementById('comment');
+    const analyzeBtn = document.getElementById('analyze');
+    const clearBtn = document.getElementById('clear');
+    const sampleBtn = document.getElementById('sample');
+    const resultBox = document.getElementById('result');
+    const predText = document.getElementById('predText');
+    const predLabel = document.getElementById('predLabel');
+    const confText = document.getElementById('confText');
+    const timeText = document.getElementById('timeText');
+    const topPct = document.getElementById('topPct');
+    const progressText = document.getElementById('progressText');
+
+    analyzeBtn.onclick = ()=>analyze();
+    clearBtn.onclick = ()=>{commentEl.value=''; resultBox.hidden=true}
+    sampleBtn.onclick = ()=>{commentEl.value = "You're a complete idiot and nobody likes you."}
+    document.getElementById('clearHistory').onclick = ()=>{document.getElementById('historyList').innerHTML=''; session.total=0; session.toxic=0; session.rolling=[]; progressDonut.data.datasets[0].data=[0,1]; progressDonut.update(); progressText.textContent='0%'; rollingChart.data.labels=[]; rollingChart.data.datasets[0].data=[]; rollingChart.update();}
+
+    async function analyze(){
+      const text = commentEl.value.trim();
+      if(!text) return alert('Please type a comment to analyze.');
+
+      const data = mockPredict(text);
+
+      const topPctVal = Math.round(data.top*100);
+      const label = data.top > 0.45 ? 'Toxic' : 'Non-toxic';
+      const conf = Math.round((data.top)*100) + '%';
+
+      predText.textContent = label;
+      predLabel.textContent = label==='Toxic' ? 'Toxic' : 'Clean';
+      confText.textContent = 'Confidence: ' + conf;
+      timeText.textContent = formatTime();
+      topPct.textContent = topPctVal + '%';
+
+      renderBars(data.scores);
+      resultBox.hidden = false;
+
+      // update session
+      session.total += 1;
+      if(label==='Toxic') session.toxic += 1;
+      session.rolling.unshift(label==='Toxic'?1:0);
+      if(session.rolling.length>10) session.rolling.pop();
+
+      saveHistory({text, label, conf, time:formatTime()});
+
+      // update prob chart
+      probChart.data.datasets[0].data = categories.map(c=>data.scores[c]);
+      probChart.update();
+
+      // update progress donut: proportion toxic vs clean
+      const toxicProp = session.total>0 ? session.toxic/session.total : 0;
+      progressDonut.data.datasets[0].data = [toxicProp, 1-toxicProp];
+      progressDonut.update();
+      progressText.textContent = Math.round(toxicProp*100) + '%';
+
+      // update rolling chart
+      rollingChart.data.labels = session.rolling.map((_,i)=>i+1).reverse();
+      rollingChart.data.datasets[0].data = session.rolling.slice().reverse();
+      rollingChart.update();
+    }
+  </script>
+</body>
+</html>
